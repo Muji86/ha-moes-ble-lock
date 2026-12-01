@@ -107,7 +107,8 @@ The 8 ASCII characters look like a per-account check code from the cloud. Field 
 
 ## Open questions
 - Does the check code survive days/battery changes? Re-check in a later capture (watch for DP 70).
-- Meaning of the fixed DP 71 fields `ffff`, `0001`, trailing `0001` (copy verbatim for now).
+- Meaning of the fixed DP 71 fields `ffff` and trailing `0001` (copy verbatim for now).
+  The `0001` after `ffff` is **not** fixed: it is the member id (see 2026-12-01 below).
 
 ## Live verification (2026-11-17, Mac mini + bleak 3.1, `python -m tuya_ble_lock`)
 
@@ -154,3 +155,14 @@ Practical notes:
   all return a *different* local_key that the lock rejects (no reply to DEVICE_INFO).
 - Setup therefore uses the developer account: list via associated-users (uuid + status → check
   code), key via v2.0 thing. Only the project's data centre answers (others: 28841107 suspended).
+
+## Unlock member id (2026-12-01)
+
+- Second lock added to HA (Sarah's Wardrobe): lock / auto-lock worked, unlock was **accepted
+  (result 0) but the latch never moved**. Cause: DP 71 is `ffff <member u16> <code8> 01 <ts> 0001`
+  and we always sent member `0001`.
+- Member id is per lock: cloud status for 7 locks on one account gave 1..7 (Bathroom 1 = 1,
+  Sarah's Wardrobe = 7). Source: last DP 71 report bytes 0..2 (`<member> ffff <code> ...`),
+  or DP 73 byte 2 (`ffff <member> 00 <code> ...`) when the lock was never unlocked over BLE.
+- The integration stores it as `member_id` (config entry 1.2; older entries are migrated using
+  the saved developer account, defaulting to 1).

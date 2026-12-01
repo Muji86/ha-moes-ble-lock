@@ -31,6 +31,7 @@ from .const import (
     CONF_DEVICE_ID,
     CONF_IDLE_TIMEOUT,
     CONF_LOCAL_KEY,
+    CONF_MEMBER_ID,
     CONF_POLL_INTERVAL,
     CONF_UUID,
     DEFAULT_IDLE_TIMEOUT,
@@ -50,11 +51,16 @@ CONF_LOCK = "lock"
 
 def _cred_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     d = defaults or {}
-    return vol.Schema({vol.Required(k, default=d.get(k, vol.UNDEFINED)): str for k in CRED_KEYS})
+    schema: dict[Any, Any] = {
+        vol.Required(k, default=d.get(k, vol.UNDEFINED)): str for k in CRED_KEYS}
+    schema[vol.Required(CONF_MEMBER_ID, default=int(d.get(CONF_MEMBER_ID) or 1))] = \
+        vol.All(vol.Coerce(int), vol.Range(min=1, max=0xFFFE))
+    return vol.Schema(schema)
 
 
-def _clean(user_input: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
-    data = {k: str(user_input[k]) for k in CRED_KEYS}
+def _clean(user_input: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    data: dict[str, Any] = {k: str(user_input[k]) for k in CRED_KEYS}
+    data[CONF_MEMBER_ID] = int(user_input.get(CONF_MEMBER_ID) or 1)
     # local_key may legitimately contain spaces/symbols; only trim the others
     for k in (CONF_UUID, CONF_DEVICE_ID, CONF_CHECK_CODE):
         data[k] = data[k].strip()
@@ -66,17 +72,19 @@ def _clean(user_input: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
     return data, errors
 
 
-def _lock_data(lock: CloudLock) -> dict[str, str]:
+def _lock_data(lock: CloudLock) -> dict[str, Any]:
     return {
         CONF_LOCAL_KEY: lock.local_key,
         CONF_UUID: lock.uuid,
         CONF_DEVICE_ID: lock.device_id,
         CONF_CHECK_CODE: lock.check_code or "",
+        CONF_MEMBER_ID: lock.member_id or 1,
     }
 
 
 class MoesBleLockConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2  # 1.2: CONF_MEMBER_ID
 
     def __init__(self) -> None:
         self._address: str | None = None
@@ -87,10 +95,10 @@ class MoesBleLockConfigFlow(ConfigFlow, domain=DOMAIN):
         self._title: str | None = None
 
     # ------------------------------------------------------------------ helpers
-    async def _validate(self, address: str, data: dict[str, str]) -> str | None:
+    async def _validate(self, address: str, data: dict[str, Any]) -> str | None:
         """Connect + authenticate once (never unlocks). Returns an error key or None."""
         creds = p.Credentials(data[CONF_LOCAL_KEY], data[CONF_UUID], data[CONF_DEVICE_ID],
-                              data[CONF_CHECK_CODE])
+                              data[CONF_CHECK_CODE], data.get(CONF_MEMBER_ID) or 1)
         lock = TuyaBleLock(address, creds)
         try:
             await lock.connect(connector=make_connector(self.hass, address, "MOES lock setup"))

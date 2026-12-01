@@ -51,7 +51,10 @@ class MoesLock(MoesEntity, LockEntity):
             await op()
             # Stay "unlocking"/"locking" until the latch actually reports the new position
             # (the motor takes ~1 s after the command is accepted).
-            await self._device.async_wait_for(lambda s: s.open is want_open, MOTOR_TIMEOUT)
+            if not await self._device.async_wait_for(lambda s: s.open is want_open, MOTOR_TIMEOUT):
+                raise HomeAssistantError(
+                    f"Lock accepted the command but did not {'open' if want_open else 'lock'}"
+                    + (" (check code or member ID may be wrong; re-add the lock)" if want_open else ""))
         except AuthError as err:
             raise HomeAssistantError("Lock rejected the stored keys; reconfigure it") from err
         except LockUnavailable as err:

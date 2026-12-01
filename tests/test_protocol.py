@@ -110,3 +110,23 @@ def test_check_code_from_status():
     assert p.check_code_from_status({"remote_pd_setkey_check": dp73}) == "Ab12Cd34"
     assert p.check_code_from_status({"ble_unlock_check": dp71}) == "Zz98Yy76"
     assert p.check_code_from_status({"ble_unlock_check": ""}) is None
+
+
+def test_member_id_from_status():
+    import base64
+    b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
+    # shapes seen in the cloud: DP 71 `<member u16> ffff <code> 01 <ts> 0000`, DP 73 `ffff <member> 00 <code> ...`
+    dp71 = b64(b"\x00\x07\xff\xffAb12Cd34\x01\x6a\x4c\xde\x68\x00\x00")
+    dp73 = b64(b"\xff\xff\x05\x00Ab12Cd34" + bytes(21))
+    assert p.member_id_from_status({"ble_unlock_check": dp71, "remote_pd_setkey_check": dp73}) == 7
+    assert p.member_id_from_status({"ble_unlock_check": "", "remote_pd_setkey_check": dp73}) == 5
+    assert p.member_id_from_status({}) is None
+
+
+def test_unlock_payload_member_id():
+    payload = p.build_unlock_payload("Ab12Cd34", 0x6AFCC47A, member_id=7)
+    assert payload == bytes.fromhex("ffff0007") + b"Ab12Cd34" + bytes.fromhex("016afcc47a0001")
+    assert p.build_unlock_payload("Ab12Cd34", 0x6AFCC47A)[:4] == bytes.fromhex("ffff0001")
+    creds = p.Credentials.from_dict({"local_key": "k" * 16, "uuid": "u", "device_id": "d",
+                                     "check_code": "Ab12Cd34"})
+    assert creds.member_id == 1

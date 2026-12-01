@@ -160,6 +160,31 @@ def check_code_from_status(status: dict[str, object]) -> str | None:
     return None
 
 
+def member_id_from_status(status: dict[str, object]) -> int | None:
+    """The lock member id the check code belongs to (first field of DP 71), from cloud status.
+
+    Each lock numbers its members separately (one account showed 1..7 across 7 locks), so it
+    can't be assumed to be 1. DP 71's last report is `<member u16> ffff <code8> ...`;
+    DP 73 is `ffff <member u8> 00 <code8> ...`.
+    """
+    import base64
+
+    for code, parse in (("ble_unlock_check", lambda r: int.from_bytes(r[0:2], "big")),
+                        ("remote_pd_setkey_check", lambda r: r[2])):
+        value = status.get(code)
+        if not isinstance(value, str) or not value:
+            continue
+        try:
+            raw = base64.b64decode(value)
+        except ValueError:
+            continue
+        if len(raw) >= 12:
+            member = parse(raw)
+            if 0 < member < 0xFFFF:
+                return member
+    return None
+
+
 # --------------------------------------------------------------------------- data types
 
 @dataclass(frozen=True)
@@ -168,6 +193,7 @@ class Credentials:
     uuid: str
     device_id: str
     check_code: str  # 8-char BLE unlock check code (configured via DP 70 by the app)
+    member_id: int = 1  # lock member the check code belongs to (per lock, see member_id_from_status)
 
     @property
     def key6(self) -> bytes:
@@ -179,7 +205,8 @@ class Credentials:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Credentials":
-        return cls(d["local_key"], d["uuid"], d["device_id"], d["check_code"])
+        return cls(d["local_key"], d["uuid"], d["device_id"], d["check_code"],
+                   int(d.get("member_id") or 1))
 
 
 @dataclass(frozen=True)
@@ -336,13 +363,17 @@ class FeedResult:
 
 # --------------------------------------------------------------------------- session
 
-def build_unlock_payload(check_code: str, ts: int | None = None) -> bytes:
-    """DP 71 value, copied from Smart Life: ffff 0001 <code> 01 <unix ts> 0001."""
+def build_unlock_payload(check_code: str, ts: int | None = None, member_id: int = 1) -> bytes:
+    """DP 71 value, copied from Smart Life: ffff <member u16> <code> 01 <unix ts> 0001.
+
+    The lock accepts the write with a wrong member id but does not open.
+    """
     code = check_code.encode()
     if len(code) != 8:
         raise ValueError("check code must be 8 characters")
     ts = int(time.time()) if ts is None else ts
-    return b"\xff\xff\x00\x01" + code + b"\x01" + struct.pack(">I", ts) + b"\x00\x01"
+    return (b"\xff\xff" + struct.pack(">H", member_id) + code + b"\x01"
+            + struct.pack(">I", ts) + b"\x00\x01")
 
 
 def _utc_offset_hundredths() -> int:
@@ -391,7 +422,7 @@ class Session:
         return self._dp_sn, self._frames(Func.SEND_DPS_V4, data)
 
     def unlock_command(self, ts: int | None = None) -> tuple[int, list[bytes]]:
-        payload = build_unlock_payload(self.creds.check_code, ts)
+        payload = build_unlock_payload(self.creds.check_code, ts, self.creds.member_id)
         return self.dp_command([Dp(DP_BLE_UNLOCK_CHECK, DpType.RAW, payload)])
 
     def auto_lock_command(self, enabled: bool) -> tuple[int, list[bytes]]:

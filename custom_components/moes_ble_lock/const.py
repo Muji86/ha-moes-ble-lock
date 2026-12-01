@@ -7,6 +7,7 @@ CONF_LOCAL_KEY = "local_key"
 CONF_UUID = "uuid"
 CONF_DEVICE_ID = "device_id"
 CONF_CHECK_CODE = "check_code"
+CONF_MEMBER_ID = "member_id"  # lock member the check code belongs to; not always 1
 
 CONF_IDLE_TIMEOUT = "idle_timeout"
 CONF_POLL_INTERVAL = "poll_interval"

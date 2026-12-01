@@ -14,7 +14,7 @@ from typing import Any
 
 import aiohttp
 
-from .protocol import check_code_from_status
+from .protocol import check_code_from_status, member_id_from_status
 
 # Data centres, most likely first for European users; setup tries each until one has devices.
 ENDPOINTS: dict[str, str] = {
@@ -47,6 +47,7 @@ class CloudLock:
     category: str
     product_id: str
     product_name: str
+    member_id: int | None = None
 
 
 def _sign(secret: str, client_id: str, token: str, t: str, nonce: str,
@@ -124,7 +125,8 @@ class TuyaCloud:
                 device_id=d["id"], name=d.get("name") or d["id"], uuid=d["uuid"],
                 local_key=thing.get("local_key", ""), check_code=check_code_from_status(status),
                 category=d.get("category", ""), product_id=d.get("product_id", ""),
-                product_name=d.get("product_name", "")))
+                product_name=d.get("product_name", ""),
+                member_id=member_id_from_status(status)))
         return locks
 
 

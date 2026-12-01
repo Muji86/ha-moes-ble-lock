@@ -16,13 +16,15 @@
           "local_key": "Local key",
           "uuid": "UUID",
           "device_id": "Device ID",
-          "check_code": "BLE unlock check code (8 characters)"
+          "check_code": "BLE unlock check code (8 characters)",
+          "member_id": "Unlock member ID"
         },
         "data_description": {
           "local_key": "16 characters. Tuya IoT platform → API Explorer → Query Device Details → local_key.",
           "uuid": "From the same Query Device Details result (uuid field).",
           "device_id": "The lock's Device ID, shown in the Tuya IoT platform (Devices tab).",
-          "check_code": "8 characters the app sends with every unlock. See the README: \"Finding the check code\"."
+          "check_code": "8 characters the app sends with every unlock. See the README: \"Finding the check code\".",
+          "member_id": "First number in the lock's ble_unlock_check status (Query Device Details → status). Usually 1 for the first lock on an account, higher for later ones."
         }
       },
       "reauth_confirm": {
@@ -32,13 +34,15 @@
           "local_key": "Local key",
           "uuid": "UUID",
           "device_id": "Device ID",
-          "check_code": "BLE unlock check code (8 characters)"
+          "check_code": "BLE unlock check code (8 characters)",
+          "member_id": "Unlock member ID"
         },
         "data_description": {
           "local_key": "16 characters. Tuya IoT platform → API Explorer → Query Device Details → local_key.",
           "uuid": "From the same Query Device Details result (uuid field).",
           "device_id": "The lock's Device ID, shown in the Tuya IoT platform (Devices tab).",
-          "check_code": "8 characters the app sends with every unlock. See the README: \"Finding the check code\"."
+          "check_code": "8 characters the app sends with every unlock. See the README: \"Finding the check code\".",
+          "member_id": "First number in the lock's ble_unlock_check status (Query Device Details → status). Usually 1 for the first lock on an account, higher for later ones."
         }
       },
       "method": {
