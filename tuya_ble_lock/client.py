@@ -208,7 +208,18 @@ class TuyaBleLock:
     async def _write(self, frames: list[bytes]) -> None:
         async with self._write_lock:
             for f in frames:
-                await self._client.write_gatt_char(p.CHAR_WRITE, f, response=False)
+                client = self._client
+                if client is None:
+                    raise ConnectionError("not connected")
+                await client.write_gatt_char(p.CHAR_WRITE, f, response=False)
+
+    async def _write_replies(self, frames: list[bytes]) -> None:
+        """Acks the lock asked for. Runs in the background: if the link has just dropped
+        there is nobody left to ack, so a failure is expected, not an error."""
+        try:
+            await self._write(frames)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("could not send reply (link dropped?): %r", err)
 
     def _handle_notify(self, _char, data: bytearray) -> None:
         if not self._session:
@@ -220,7 +231,7 @@ class TuyaBleLock:
             _LOGGER.warning("bad frame from lock: %s", err)
             return
         if res.replies and self._client:
-            task = asyncio.get_running_loop().create_task(self._write(res.replies))
+            task = asyncio.get_running_loop().create_task(self._write_replies(res.replies))
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
         for ev in res.events:

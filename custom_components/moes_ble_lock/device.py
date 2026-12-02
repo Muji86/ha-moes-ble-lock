@@ -13,6 +13,7 @@ from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .lib import protocol as p
@@ -78,36 +79,68 @@ class MoesLockDevice:
         # Advertisement reception (for placing adapters/proxies)
         self.rssi: int | None = None
         self.rssi_adapter: str | None = None
+        self.rssi_by_adapter: dict[str, int] = {}
         self.last_advert: datetime | None = None
         self._last_rssi_notify = 0.0
 
     # ------------------------------------------------------------------ advertisements
     @callback
     def async_start_advert_tracking(self) -> Callable[[], None]:
-        """Track the lock's adverts: signal strength and which adapter hears it best."""
-        if info := bluetooth.async_last_service_info(self.hass, self.address, connectable=True):
-            self._apply_advert(info)
-        return bluetooth.async_register_callback(
+        """Track which adapters hear the lock and how well.
+
+        HA only calls advert callbacks when the advert *content* changes, not on every
+        RSSI change, and the callback comes from whichever adapter sent that advert. So
+        the callback alone gives a stale RSSI and an adapter that flips between the hub
+        and the proxy. Instead read every adapter's latest RSSI from HA's Bluetooth
+        manager, on each callback and every 30 s.
+        """
+        self._refresh_rssi()
+        unsub_cb = bluetooth.async_register_callback(
             self.hass,
             self._on_advert,
             bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
             bluetooth.BluetoothScanningMode.PASSIVE,
         )
+        unsub_timer = async_track_time_interval(
+            self.hass, self._on_rssi_timer, timedelta(seconds=30))
+
+        def _unsub() -> None:
+            unsub_cb()
+            unsub_timer()
+
+        return _unsub
 
     @callback
-    def _apply_advert(self, info: bluetooth.BluetoothServiceInfoBleak) -> None:
-        self.rssi = info.rssi
-        scanner = bluetooth.async_scanner_by_source(self.hass, info.source)
-        self.rssi_adapter = scanner.name if scanner else info.source
-        self.last_advert = dt_util.utcnow()
+    def _refresh_rssi(self) -> bool:
+        """Re-read RSSI per adapter. Returns True if anything shown changed."""
+        seen = bluetooth.async_scanner_devices_by_address(
+            self.hass, self.address, connectable=True)
+        by_adapter = {
+            d.scanner.name: d.advertisement.rssi
+            for d in sorted(seen, key=lambda d: d.advertisement.rssi, reverse=True)
+        }
+        best = next(iter(by_adapter.items()), (None, None))
+        changed = (by_adapter != self.rssi_by_adapter
+                   or (best[1], best[0]) != (self.rssi, self.rssi_adapter))
+        self.rssi_by_adapter = by_adapter
+        if best[0] is not None:
+            # Keep the last value when nothing hears it (connected locks stop advertising)
+            self.rssi_adapter, self.rssi = best
+        return changed
 
     @callback
-    def _on_advert(self, info: bluetooth.BluetoothServiceInfoBleak,
+    def _on_rssi_timer(self, _now) -> None:
+        if self._refresh_rssi():
+            self._notify()
+
+    @callback
+    def _on_advert(self, _info: bluetooth.BluetoothServiceInfoBleak,
                    _change: bluetooth.BluetoothChange) -> None:
-        self._apply_advert(info)
-        # Adverts arrive every ~1.5 s; refresh entities at most every 5 s
+        self.last_advert = dt_util.utcnow()
+        changed = self._refresh_rssi()
+        # Refresh entities at most every 5 s
         now = self.hass.loop.time()
-        if now - self._last_rssi_notify >= 5:
+        if changed and now - self._last_rssi_notify >= 5:
             self._last_rssi_notify = now
             self._notify()
 

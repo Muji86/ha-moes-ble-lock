@@ -37,7 +37,8 @@ class MoesBattery(MoesEntity, SensorEntity):
 
 
 class MoesSignal(MoesEntity, SensorEntity):
-    """RSSI of the lock's adverts at the adapter that hears it best (for placing a proxy)."""
+    """RSSI at the adapter that hears the lock best. HA connects through that adapter
+    (unless it has recent connection failures), so this is the one that matters."""
 
     _attr_translation_key = "signal_strength"
     _attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
@@ -68,5 +69,6 @@ class MoesSignal(MoesEntity, SensorEntity):
         return {
             "adapter": self._device.rssi_adapter,
             "quality": quality,
+            "all_adapters": self._device.rssi_by_adapter,
             "last_advert": self._device.last_advert,
         }
